@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理员后台</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f7fa; min-height: 100vh; padding: 20px; }
+        .login-container { background: white; padding: 30px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); max-width: 400px; margin: 50px auto; }
+        .header { background: white; padding: 20px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;}
+        .header-text h1 { font-size: 24px; margin-bottom: 5px; }
+        .header-text p { color: #666; font-size: 14px; }
+        .container { background: white; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); overflow: hidden; }
+        
+        /* 表格样式优化 */
+        .table-wrapper { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 800px; }
+        th, td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #eee; vertical-align: middle; }
+        th { background: #f8f9fa; font-weight: 600; color: #2c3e50; position: sticky; top: 0; }
+        tr:hover { background: #f8f9ff; }
+        
+        /* 按钮通用样式 */
+        button { cursor: pointer; transition: all 0.2s; }
+        
+        .reset-btn { background: #e67e22; color: white; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; margin-right: 5px; }
+        .reset-btn:hover { background: #d35400; }
+        
+        /* 新增：编辑按钮样式 */
+        .edit-btn { background: #3498db; color: white; border: none; padding: 6px 12px; border-radius: 4px; font-size: 12px; }
+        .edit-btn:hover { background: #2980b9; }
+        .edit-btn:disabled { background: #bdc3c7; cursor: not-allowed; }
+
+        .input-admin { padding: 10px; border: 1px solid #ddd; border-radius: 4px; width: 100%; margin-bottom: 10px; }
+        
+        /* 新增：行内编辑输入框样式 */
+        .inline-input { padding: 6px; border: 1px solid #3498db; border-radius: 4px; width: 120px; font-size: 14px; outline: none; }
+        
+        .message { padding: 10px; margin: 10px 0; border-radius: 4px; text-align: center; }
+        .message.success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .message.error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        
+        .refresh-btn { background: #9b59b6; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; }
+        .refresh-btn:hover { background: #8e44ad; }
+        
+        .loading { text-align: center; padding: 20px; color: #7f8c8d; }
+        .admin-panel { display: none; }
+        .logout-btn { background: #e74c3c; color: white; border: none; padding: 10px 15px; border-radius: 5px; cursor: pointer; }
+        .logout-btn:hover { background: #c0392b; }
+        
+        .status-badge { padding: 2px 6px; border-radius: 3px; font-size: 11px; white-space: nowrap; }
+        .status-pending { background: #f39c12; color: white; }
+        .status-normal { background: #27ae60; color: white; }
+        
+        /* 操作列布局 */
+        .action-cell { display: flex; gap: 5px; flex-wrap: wrap; }
+    </style>
+</head>
+<body>
+    <!-- 管理员登录界面 -->
+    <div id="loginContainer" class="login-container">
+        <h2>🔐 管理员登录</h2>
+        <p style="margin-bottom: 15px; color: #666;">请输入管理员密码</p>
+        <input type="password" id="adminPassword" class="input-admin" placeholder="管理员密码">
+        <button class="refresh-btn" style="width: 100%" onclick="adminLogin()">登录</button>
+        <div id="loginMsg" class="message" style="display: none;"></div>
+    </div>
+    
+    <!-- 管理员面板 -->
+    <div id="adminPanel" class="admin-panel">
+        <div class="header">
+            <div class="header-text">
+                <h1>📋 管理员后台</h1>
+                <p>查看和管理用户注册记录</p>
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <button class="refresh-btn" onclick="loadData()" id="refreshBtn">🔄 刷新数据</button>
+                <button class="logout-btn" onclick="logout()">退出登录</button>
+            </div>
+        </div>
+        
+        <div id="loading" class="loading">正在加载数据...</div>
+        <div id="tableContainer" class="table-wrapper" style="display: none;"></div>
+        <div id="msg"></div>
+    </div>
+
+    <script>
+        // 配置GAS后端URL
+        const GAS_URL = 'https://reg.gealarm2012.workers.dev';
+        let adminToken = null; 
+        const TEMP_PASSWORD = 'Temp123456'; 
+        
+        // 管理员登录
+        async function adminLogin() {
+            const password = document.getElementById('adminPassword').value;
+            if (!password) {
+                showLoginMessage('请输入管理员密码', 'error');
+                return;
+            }
+            
+            try {
+                const formData = new FormData();
+                formData.append('action', 'adminLogin');
+                formData.append('adminKey', password);
+                
+                const response = await fetch(GAS_URL, { method: 'POST', body: formData });
+                const result = await response.json();
+                
+                if (result.success) {
+                    adminToken = password;
+                    document.getElementById('loginContainer').style.display = 'none';
+                    document.getElementById('adminPanel').style.display = 'block';
+                    loadData();
+                } else {
+                    showLoginMessage(result.error || '登录失败', 'error');
+                }
+            } catch (err) {
+                showLoginMessage('网络错误：' + err.message, 'error');
+            }
+        }
+        
+        function logout() {
+            adminToken = null;
+            document.getElementById('adminPanel').style.display = 'none';
+            document.getElementById('loginContainer').style.display = 'block';
+            document.getElementById('adminPassword').value = '';
+        }
+        
+        function showLoginMessage(text, type) {
+            const msgDiv = document.getElementById('loginMsg');
+            msgDiv.textContent = text;
+            msgDiv.className = `message ${type}`;
+            msgDiv.style.display = 'block';
+            setTimeout(() => { msgDiv.style.display = 'none'; }, 3000);
+        }
+        
+        // 加载数据
+        async function loadData() {
+            if (!adminToken) { showLoginMessage('请先登录', 'error'); return; }
+            
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('tableContainer').style.display = 'none';
+            document.getElementById('msg').innerHTML = '';
+            
+            try {
+                const formData = new FormData();
+                formData.append('action', 'getAllUsers');
+                formData.append('adminKey', adminToken);
+                
+                const response = await fetch(GAS_URL, { method: 'POST', body: formData });
+                const result = await response.json();
+                
+                if (result.success) {
+                    renderTable(result.data);
+                } else {
+                    showMessage(result.error || '加载失败', 'error');
+                }
+            } catch (err) {
+                showMessage('网络错误：' + err.message, 'error');
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+        
+        // 渲染表格
+        function renderTable(users) {
+            let html = `
+                <table>
+                    <thead>
+                        <tr>
+                            <th width="50">序号</th>
+                            <th>手机号</th>
+                            <th>姓名</th>
+                            <th>密码</th>
+                            <th>注册时间</th>
+                            <th>状态</th>
+                            <th width="180">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+            
+            const filteredUsers = users.filter(user => user.phone !== 'Phone' && user.phone !== 'phone');
+            
+            filteredUsers.forEach((user, index) => {
+                const maskedPwd = maskPassword(user.password);
+                const status = user.flags && user.flags.includes('FORCE_CHANGE') ? '需更改密码' : '正常';
+                const statusClass = user.flags && user.flags.includes('FORCE_CHANGE') ? 'status-pending' : 'status-normal';
+                
+                html += `
+                    <tr id="row-${index}">
+                        <td>${index + 1}</td>
+                        <td>${user.phone || ''}</td>
+                        <td>
+                            <!-- 改为输入框形式，方便直接修改 -->
+                            <input type="text" 
+                                   id="name-input-${index}" 
+                                   class="inline-input" 
+                                   value="${user.name || ''}" 
+                                   placeholder="输入姓名">
+                        </td>
+                        <td id="pwd-display-${index}">${maskedPwd}</td>
+                        <td>${formatDate(user.timestamp) || '-'}</td>
+                        <td><span class="status-badge ${statusClass}">${status}</span></td>
+                        <td>
+                            <div class="action-cell">
+                                <!-- 新增：保存姓名按钮 -->
+                                <button class="edit-btn" id="btn-save-name-${index}" onclick="updateUserName('${user.phone}', ${index})">
+                                    💾 保存姓名
+                                </button>
+                                <button class="reset-btn" onclick="resetPassword('${user.phone}')">重置密码</button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            });
+            
+            html += '</tbody></table>';
+            document.getElementById('tableContainer').innerHTML = html;
+            document.getElementById('tableContainer').style.display = 'block';
+        }
+        
+        // ================= 新增功能：修改姓名 =================
+        async function updateUserName(phone, index) {
+            const nameInput = document.getElementById(`name-input-${index}`);
+            const saveBtn = document.getElementById(`btn-save-name-${index}`);
+            const newName = nameInput.value.trim();
+            
+            if (!newName) {
+                showMessage('姓名不能为空', 'error');
+                return;
+            }
+            
+            if (!adminToken) { showMessage('请先登录', 'error'); return; }
+            
+            // 禁用按钮防止重复点击
+            saveBtn.disabled = true;
+            saveBtn.textContent = '保存中...';
+            
+            try {
+                const formData = new FormData();
+                formData.append('action', 'updateName');      // ⚠️ 后端需要支持此 action
+                formData.append('phone', phone);
+                formData.append('newName', newName);
+                formData.append('adminKey', adminToken);
+                
+                const response = await fetch(GAS_URL, { method: 'POST', body: formData });
+                const result = await response.json();
+                
+                if (result.success) {
+                    showMessage(`用户 ${phone} 的姓名已更新为 "${newName}"`, 'success');
+                    // 可选：成功后不需要重载整个表格，保持当前输入框状态即可
+                } else {
+                    showMessage(result.error || '修改姓名失败', 'error');
+                }
+            } catch (err) {
+                showMessage('网络错误：' + err.message, 'error');
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.textContent = '💾 保存姓名';
+            }
+        }
+        // =====================================================
+        
+        function formatDate(dateString) {
+            if (!dateString) return '-';
+            const date = new Date(dateString);
+            if (isNaN(date.getTime())) return dateString;
+            return date.toLocaleString('zh-CN');
+        }
+        
+        function maskPassword(pwd) {
+            if (!pwd || pwd.length <= 5) return '******';
+            return pwd.substring(0, 3) + '***' + pwd.slice(-2);
+        }
+        
+        async function resetPassword(phone) {
+            if (!confirm(`确定要将用户 ${phone} 的密码重置为临时密码吗？\n\n临时密码：${TEMP_PASSWORD}\n\n用户下次登录时需强制更改密码。`)) return;
+            if (!adminToken) { showMessage('请先登录', 'error'); return; }
+            
+            try {
+                const formData = new FormData();
+                formData.append('action', 'resetPassword');
+                formData.append('phone', phone);
+                formData.append('password', TEMP_PASSWORD);
+                formData.append('adminKey', adminToken);
+                
+                const response = await fetch(GAS_URL, { method: 'POST', body: formData });
+                const result = await response.json();
+                
+                if (result.success) {
+                    showMessage('密码重置成功，用户下次登录需强制更改', 'success');
+                    loadData();
+                } else {
+                    showMessage(result.error || '重置失败', 'error');
+                }
+            } catch (err) {
+                showMessage('网络错误：' + err.message, 'error');
+            }
+        }
+        
+        function showMessage(text, type) {
+            const msgDiv = document.getElementById('msg');
+            msgDiv.textContent = text;
+            msgDiv.className = `message ${type}`;
+            msgDiv.style.display = 'block';
+            setTimeout(() => { msgDiv.style.display = 'none'; }, 3000);
+        }
+        
+        document.getElementById('adminPassword').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') adminLogin();
+        });
+    </script>
+</body>
+</html>
